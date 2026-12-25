@@ -1,0 +1,12 @@
+Freight quotation request
+
+Could you quote ocean freight from Chennai to Singapore for one 40HC container of cotton garments?
+
+Origin: Chennai
+Destination: Singapore
+Mode: Ocean
+Equipment: 40HC
+Cargo: Cotton garments
+Quantity: 1
+Weight: 8500 kg
+Incoterm: FOB

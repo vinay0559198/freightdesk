@@ -1,0 +1,19 @@
+.env*
+!.env.example
+.local/
+.next/
+node_modules/
+*.log
+
+# Local runs and credentials
+.DS_Store
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.dump
+*.sql.gz
+*credentials*.json
+client_secret*.json
+.next-*
+coverage/

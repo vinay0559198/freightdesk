@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: freightdesk-postgres
+    environment:
+      POSTGRES_USER: freightdesk
+      POSTGRES_DB: freightdesk
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run npm run setup}
+    ports:
+      - "127.0.0.1:55439:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U freightdesk"]
+      interval: 2s
+      retries: 20
+  web:
+    profiles: ["app"]
+    container_name: freightdesk-web
+    image: freightdesk:local
+    build: .
+    ports:
+      - "127.0.0.1:4321:4321"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://freightdesk:${DB_PASSWORD}@db:5432/freightdesk
+      ENGINE_KEY: ${ENGINE_KEY}
+      APP_ORIGIN: ${APP_ORIGIN}
+      N8N_URL: http://host.docker.internal:5678
+      AUTO_ACK: ${AUTO_ACK:-false}
+      MAIL_MODE: ${MAIL_MODE:-sandbox}
+      MAIL_OWNER: ${MAIL_OWNER:-admin@freightdesk.local}
+      MAIL_FROM: ${MAIL_FROM}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+      OLLAMA_IN_DOCKER: "true"
+      OPENAI_MODEL: ${OPENAI_MODEL}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4321').then(r=>process.exit(r.ok?0:1))"]
+      interval: 12s
+      timeout: 4s
+      retries: 5
+volumes:
+  data:

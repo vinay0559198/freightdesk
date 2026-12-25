@@ -1,0 +1,1813 @@
+{
+  "name": "AI Freight Quotation Lifecycle Automation",
+  "id": "FreightDeskDemo1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "11fe84c5-a951-4b9b-81e0-4e95c442eaa7",
+      "name": "Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -440
+      ],
+      "parameters": {
+        "content": "## 01   /   Incoming requests\nCheck new freight requests once a minute. Skip self-mail and automated messages. The app submits a job ID only.",
+        "width": 1170,
+        "height": 780,
+        "color": 5
+      }
+    },
+    {
+      "id": "ecb1b4b7-3757-4438-84d4-d8d43255200d",
+      "name": "Classification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1090,
+        -440
+      ],
+      "parameters": {
+        "content": "## 02   /   Classification and routing\nDeduplicate messages, link threads and flag ambiguous replies.",
+        "width": 920,
+        "height": 780,
+        "color": 4
+      }
+    },
+    {
+      "id": "6baa2c19-622f-4a2c-a23f-e700af12c95b",
+      "name": "Rates",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        420
+      ],
+      "parameters": {
+        "content": "## 03   /   Shipment, rates and quotation\nSave missing fields for review. Use approved rate sheets only. Cost and selling price are checked again before saving.",
+        "width": 2130,
+        "height": 440,
+        "color": 6
+      }
+    },
+    {
+      "id": "2d35ce3a-de33-43d9-9313-7adb9b616a55",
+      "name": "Human controls",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        940
+      ],
+      "parameters": {
+        "content": "## 04   /   Human authorization\nTwo authenticated pauses. An edit or rejection ends the current version. Each resubmission starts a new review.",
+        "width": 2130,
+        "height": 460,
+        "color": 5
+      }
+    },
+    {
+      "id": "97650976-695a-41e5-ab49-db8846ec186d",
+      "name": "Delivery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2130,
+        -440
+      ],
+      "parameters": {
+        "content": "## 05   /   Outbox and receipts\nOne thank-you per eligible new request. All other Gmail messages require confirmation. PDFs need an approved version.",
+        "width": 2010,
+        "height": 1300,
+        "color": 3
+      }
+    },
+    {
+      "id": "793aba57-b5f7-4787-affd-42e5e214c290",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2130,
+        940
+      ],
+      "parameters": {
+        "content": "## 06   /   Follow-ups\nOnly unanswered, unexpired quotes are eligible. Employees review the draft before delivery.",
+        "width": 1520,
+        "height": 460,
+        "color": 4
+      }
+    },
+    {
+      "id": "6483afb2-bd9a-4a49-aa6e-69434691b012",
+      "name": "Employee portal",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "freightdesk-v1-jobs",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      },
+      "webhookId": "b40b1ccd-ff54-49c7-a433-2da4b9d02dcc"
+    },
+    {
+      "id": "4ec96bf1-fcf7-410f-a92f-3a3bc5ba1532",
+      "name": "Quotation inbox",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -220
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "in:inbox -from:me {subject:freight subject:\"shipping quote\" subject:\"shipping quotation\" subject:\"shipping rate\" subject:\"cargo quote\" subject:\"cargo quotation\" subject:\"shipment inquiry\" subject:\"shipment quote\" subject:\"shipment quotation\" subject:\"ocean rate\" subject:\"air cargo\" subject:\"container rate\" subject:FCL subject:LCL \"freight quote\" \"freight quotation\" \"freight rates\" \"shipping quote\" \"shipping quotation\" \"cargo quotation\" \"air freight\" \"sea freight\" \"ocean freight\" (subject:quotation {shipment shipping cargo container freight}) (subject:RFQ {freight shipping shipment cargo container})}",
+          "readStatus": "both"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "b8dfa598-bebf-449c-9ce3-98f4029cdea6",
+      "name": "Normalize Gmail message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        -220
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all(), out = [];\nfor(let i=0;i<items.length;i++){\n const {json:m,binary}=items[i], sender=m.from?.value?.[0], attachments=[];\n if($execution.mode==='manual' || !sender?.address || m.from.value.length!==1 || (m.replyTo?.value?.length||0)>1)continue;\n const h=m.headers||{};\n if(h['list-id']||h['list-unsubscribe']||h['x-autoreply']||h['x-autorespond']||/bulk|junk|list/i.test(h.precedence||'')|| (h['auto-submitted']&&!/auto-submitted: *no$/i.test(h['auto-submitted']))) continue;\n const directRequest=!h['in-reply-to']&&!h.references&&!h['resent-from']&&m.to?.value?.length===1;\n const deliveredTo=m.to?.value?.[0]?.address?.toLowerCase();\n let total=0;\n for(const k of Object.keys(binary||{})){\n  const buf=await this.helpers.getBinaryDataBuffer(i,k);\n  total+=buf.length;\n  if(total>6000000 || attachments.length>=29){attachments.push({name:'Oversized attachment - open the original in Gmail.txt',base64:'U2VlIEdtYWlsLg=='});break}\n  attachments.push({name:binary[k].fileName||k,base64:buf.toString('base64')});\n }\n out.push({json:{messageId:m.id,threadId:m.threadId,directRequest,deliveredTo,email:sender?.address,name:sender?.name||sender?.address,replyTo:m.replyTo?.value?.[0]?.address||sender?.address,subject:m.subject||'(no subject)',body:m.text||m.snippet||'',received:m.date,attachments},pairedItem:{item:i}});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "f28b4da7-5da3-4030-babb-ecdac0442bba",
+      "name": "Register inbound job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        470,
+        -220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/receive",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "3c1f188b-ce2a-4aac-9d4d-c2a22b0d252f",
+      "name": "Verify queued job",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        710,
+        100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id AS job,kind FROM dispatch_queue WHERE id=$1::uuid",
+        "options": {
+          "queryReplacement": "={{ [$json.body?.job || $json.job] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "FreightDeskDemo2",
+          "name": "FreightDesk · Queue reader"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "id": "c74c17e8-a923-4092-b8c9-74ff5b387356",
+      "name": "Inbound email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        930,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "804ceb4d-a3b9-4016-9924-17af0f3473df",
+              "leftValue": "={{ Boolean($json.kind === 'intake') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "95dbd952-85ab-4a77-a0fd-ec8ef108d9ef",
+      "name": "AI classify and link thread",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1210,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/classify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "25b6bf07-5452-4268-9d00-09a47c86645a",
+      "name": "Validate classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1450,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,i)=>{if(!['new','reply','duplicate','unrelated','review'].includes(item.json.route))throw Error('Unknown classification');return {json:item.json,pairedItem:{item:i}}})"
+      }
+    },
+    {
+      "id": "17b426c7-b545-47c7-bc44-9f598fbb7c10",
+      "name": "New inquiry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1700,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2455c4ed-4e20-44ea-89a7-a13da52f4276",
+              "leftValue": "={{ Boolean($json.route === 'new') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "799e6cb0-c99f-4cae-bad9-2c4c572d3e59",
+      "name": "Review requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1210,
+        150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "870ed2d0-4225-44d6-8c93-ffd5a3d04489",
+              "leftValue": "={{ Boolean($json.kind === 'submit') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e8a76392-991b-40eb-a397-f478355db6b9",
+      "name": "Response recorded",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1900,
+        60
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e92f7b0a-a317-4610-8169-d07ddfa87a8d",
+      "name": "Prepare acknowledgment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2240,
+        -170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/ack",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "b637ae03-2d3a-432e-ae5a-68575ea9a307",
+      "name": "AI extract shipment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/extract",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "fb9ed144-6021-43ea-b3ea-f83b9ac30928",
+      "name": "Validate required fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        255,
+        600
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(({json:v},i)=>({json:{...v,ready:!!v.shipment && ['origin','destination','mode','cargo','quantity'].every(k=>!!v.shipment[k]) && !v.shipment.missing?.length},pairedItem:{item:i}}))"
+      }
+    },
+    {
+      "id": "eb510f85-dc55-4d79-a1ed-0c26f23f7171",
+      "name": "Shipment complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        510,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c9f1a16f-9e47-4129-9550-592129e46282",
+              "leftValue": "={{ Boolean($json.ready) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4e872962-a621-42b0-ae1f-3181675bd246",
+      "name": "Find valid company rate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        770,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/rate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "562318d7-58a2-424c-807a-9b24962462bd",
+      "name": "Approved rate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1020,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5cc59fa3-8803-4fe0-972a-ba813f6b0690",
+              "leftValue": "={{ Boolean($json.rate) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f2076705-ecb8-4e88-be24-b51d79a1103a",
+      "name": "Calculate freight and margin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1270,
+        600
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(({json:v},i)=>{\n const r=v.rate,qty=Number(v.shipment.quantity),markup=Number(v.markup);\n if(!/^[A-Z]{3}$/.test(r.currency)||qty<=0||!Number.isFinite(markup))throw Error('Invalid pricing');\n const lines=[r.base,r.extra].map(v=>Math.round(Number(v)*qty*100));\n const cost=lines[0]+lines[1], sell=lines.reduce((s,c)=>s+Math.round(c*(1+markup/100)),0);\n return {json:{job:v.job,rate:r.id,cost:cost/100,sell:sell/100,profit:(sell-cost)/100,margin:(sell-cost)*100/sell},pairedItem:{item:i}}\n})"
+      }
+    },
+    {
+      "id": "b1c7eb1a-b815-4649-85bb-afe3fa1c9180",
+      "name": "Save version and render PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1530,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/price",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "87d2278b-dbd6-4ba2-9244-d582a89fce6f",
+      "name": "Employee work queue",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        830,
+        760
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3c55fe4a-42d1-4f09-b92e-714ffc41c1f4",
+      "name": "Queue approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        1130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/gateReview",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: $execution.resumeUrl }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "b15acc5c-2854-495a-89c8-27bdd2612dfb",
+      "name": "Wait for decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        265,
+        1130
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "incomingAuthentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      },
+      "webhookId": "0b009c3e-0f76-4755-b713-3f195f7a62d4"
+    },
+    {
+      "id": "ee2b7a98-cded-42b4-95cf-055d834fe0ca",
+      "name": "Verify signed-in decision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        530,
+        1130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/decision",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json.body, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "fe752fe0-06c3-41bf-ab59-9b46c88f15ab",
+      "name": "Version approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        795,
+        1130
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1f8ae648-a980-4daa-ac54-82c05bd2f6ea",
+              "leftValue": "={{ Boolean($json.approved) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2e7bdcf3-878f-476a-aeff-48d0ac96972c",
+      "name": "Register send permission",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        1130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/gateSend",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: $execution.resumeUrl }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "44bfcac4-1a9b-43e6-8228-66a0ddb43642",
+      "name": "Wait for send request",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1330,
+        1130
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "incomingAuthentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      },
+      "webhookId": "f393dad4-9b68-4761-bb81-0a7b7bcd5a41"
+    },
+    {
+      "id": "9494783d-af80-46d9-9888-36c05a6c172f",
+      "name": "Confirm approved version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1610,
+        1130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/dispatch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json.body, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "8a2b3659-ad01-423c-a8d8-1b60316046c0",
+      "name": "Close previous version",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        1300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a0fb5f2c-85d6-4deb-935a-8af271746f16",
+      "name": "Verify employee message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        175
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/dispatch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "f8327bae-849a-45e3-9dea-7a10182f6db5",
+      "name": "Local simulation?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2480,
+        110
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b7be7e1-79be-4c59-aee7-d9b95f598b0a",
+              "leftValue": "={{ Boolean($json.local) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cd41d9a3-a732-4595-997f-f20511614d28",
+      "name": "Attach stored document",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2710,
+        330
+      ],
+      "parameters": {
+        "jsCode": "const res=[];for(const [i,{json:m}] of $input.all().entries()){\nconst binary=m.pdf?{data:await this.helpers.prepareBinaryData(Buffer.from(m.pdf,'base64'),m.filename,'application/pdf')}:undefined;\nres.push({json:m,binary,pairedItem:{item:i}})}return res"
+      }
+    },
+    {
+      "id": "6373264b-9c87-4e9a-97c7-b7ee7ae7cc80",
+      "name": "Existing thread?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2940,
+        330
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d36692a4-c6e8-475d-82f2-8030c1f2a220",
+              "leftValue": "={{ Boolean($json.replyId) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3cc316c0-fb5e-4086-b62b-f1d6b7fb22ad",
+      "name": "Reply with PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3250,
+        50
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5b273bd9-4cb2-4725-8800-9ac0b5cb8bd7",
+              "leftValue": "={{ Boolean($json.pdf) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "14bb082c-29c8-4d47-9865-85d771e32bac",
+      "name": "Send with PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3250,
+        500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fc7543ad-c6e4-4f78-8276-05bebe38f79b",
+              "leftValue": "={{ Boolean($json.pdf) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1403e2e4-2c22-4eaf-a3f6-226470a33d56",
+      "name": "Gmail reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3600,
+        -65
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.replyId }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "replyToSenderOnly": true,
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "185af320-6f62-445e-ae93-7201fee379a6",
+      "name": "Gmail text reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3600,
+        145
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.replyId }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "replyToSenderOnly": true,
+          "appendAttribution": false
+        }
+      },
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6850241a-d849-4ab2-acdc-053ceb492f5c",
+      "name": "Gmail send",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3600,
+        395
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b64e2385-5359-403b-80a4-3ec360565cf3",
+      "name": "Gmail text send",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3600,
+        620
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "651aeacf-bb0d-4647-a8d8-46cbd32e99fd",
+      "name": "Record delivery receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        -130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/record",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: {job:$('Local simulation?').item.json.job,id:$json.id,threadId:$json.threadId}, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "a0309b28-78c9-42eb-a4b2-52ce2a627f57",
+      "name": "Flag delivery exception",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        650
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/failure",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: {job:$('Local simulation?').item.json.job}, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "bb15f057-17a7-4da2-add7-f04bc5f1949b",
+      "name": "Inquiry acknowledged?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3190,
+        -230
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "06c71a89-da22-4491-ad8e-61579b5ddcfd",
+              "leftValue": "={{ Boolean($json.extract) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "236125b7-1927-4c85-9599-7758cb490930",
+      "name": "Hourly review",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        2250,
+        1130
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1761d2ef-d527-4926-8f68-f10aa75bd3f5",
+      "name": "Unanswered and in date",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2600,
+        1130
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM due_tasks LIMIT 100",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "FreightDeskDemo2",
+          "name": "FreightDesk · Queue reader"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "id": "0d5b4247-db90-4e60-8047-e44eb5d74c28",
+      "name": "AI draft and assign task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2960,
+        1130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4321/api/engine/draft",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ input: $json, execution: $execution.id, resume: null }) }}",
+        "options": {
+          "timeout": 100000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "FreightDeskDemo3",
+          "name": "FreightDesk · Private bridge"
+        }
+      }
+    },
+    {
+      "id": "460a6691-fad0-472a-b48e-8413c185c586",
+      "name": "Follow-up ready",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3340,
+        1130
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Quotation inbox": {
+      "main": [
+        [
+          {
+            "node": "Normalize Gmail message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Gmail message": {
+      "main": [
+        [
+          {
+            "node": "Register inbound job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register inbound job": {
+      "main": [
+        [
+          {
+            "node": "Verify queued job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Employee portal": {
+      "main": [
+        [
+          {
+            "node": "Verify queued job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify queued job": {
+      "main": [
+        [
+          {
+            "node": "Inbound email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inbound email?": {
+      "main": [
+        [
+          {
+            "node": "AI classify and link thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI classify and link thread": {
+      "main": [
+        [
+          {
+            "node": "Validate classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate classification": {
+      "main": [
+        [
+          {
+            "node": "New inquiry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New inquiry?": {
+      "main": [
+        [
+          {
+            "node": "Prepare acknowledgment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Response recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI extract shipment": {
+      "main": [
+        [
+          {
+            "node": "Validate required fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate required fields": {
+      "main": [
+        [
+          {
+            "node": "Shipment complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shipment complete?": {
+      "main": [
+        [
+          {
+            "node": "Find valid company rate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Employee work queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find valid company rate": {
+      "main": [
+        [
+          {
+            "node": "Approved rate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved rate?": {
+      "main": [
+        [
+          {
+            "node": "Calculate freight and margin",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Employee work queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate freight and margin": {
+      "main": [
+        [
+          {
+            "node": "Save version and render PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save version and render PDF": {
+      "main": [
+        [
+          {
+            "node": "Queue approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue approval": {
+      "main": [
+        [
+          {
+            "node": "Wait for decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for decision": {
+      "main": [
+        [
+          {
+            "node": "Verify signed-in decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signed-in decision": {
+      "main": [
+        [
+          {
+            "node": "Version approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Version approved?": {
+      "main": [
+        [
+          {
+            "node": "Register send permission",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Close previous version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register send permission": {
+      "main": [
+        [
+          {
+            "node": "Wait for send request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for send request": {
+      "main": [
+        [
+          {
+            "node": "Confirm approved version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review requested?": {
+      "main": [
+        [
+          {
+            "node": "Queue approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verify employee message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm approved version": {
+      "main": [
+        [
+          {
+            "node": "Local simulation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare acknowledgment": {
+      "main": [
+        [
+          {
+            "node": "Local simulation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify employee message": {
+      "main": [
+        [
+          {
+            "node": "Local simulation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local simulation?": {
+      "main": [
+        [
+          {
+            "node": "Record delivery receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Attach stored document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach stored document": {
+      "main": [
+        [
+          {
+            "node": "Existing thread?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing thread?": {
+      "main": [
+        [
+          {
+            "node": "Reply with PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send with PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply with PDF?": {
+      "main": [
+        [
+          {
+            "node": "Gmail reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail text reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send with PDF?": {
+      "main": [
+        [
+          {
+            "node": "Gmail send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail text send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail reply": {
+      "main": [
+        [
+          {
+            "node": "Record delivery receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag delivery exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail send": {
+      "main": [
+        [
+          {
+            "node": "Record delivery receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag delivery exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail text reply": {
+      "main": [
+        [
+          {
+            "node": "Record delivery receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag delivery exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail text send": {
+      "main": [
+        [
+          {
+            "node": "Record delivery receipt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag delivery exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record delivery receipt": {
+      "main": [
+        [
+          {
+            "node": "Inquiry acknowledged?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inquiry acknowledged?": {
+      "main": [
+        [
+          {
+            "node": "AI extract shipment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hourly review": {
+      "main": [
+        [
+          {
+            "node": "Unanswered and in date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unanswered and in date": {
+      "main": [
+        [
+          {
+            "node": "AI draft and assign task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI draft and assign task": {
+      "main": [
+        [
+          {
+            "node": "Follow-up ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  }
+}
